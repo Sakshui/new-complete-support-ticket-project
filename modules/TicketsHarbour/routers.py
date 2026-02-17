@@ -42,19 +42,19 @@ async def delete_tickets_authenticated(request: Request, auth_data=Depends(verif
 
 # ========================== UNAUTHENTICATED TICKET ROUTES ==========================
 
-# @router.api_route("/handler/shop", methods=["POST"], response_model=APIResponse[dict], response_class=ApiResponse)
-# async def create_tickets(request: Request):
-#     return await tickets_controller(request=request)
+@router.api_route("/handler/shop", methods=["POST"], response_model=APIResponse[dict], response_class=ApiResponse)
+async def create_tickets(request: Request):
+    return await tickets_controller(request=request)
 
 
-# @router.api_route("/handler/shop", methods=["GET"], response_model=APIResponse[dict], response_class=ApiResponse)
-# async def get_tickets(request: Request):
-#     return await tickets_controller(request=request)
+@router.api_route("/handler/shop", methods=["GET"], response_model=APIResponse[dict], response_class=ApiResponse)
+async def get_tickets(request: Request):
+    return await tickets_controller(request=request)
 
 
-# @router.api_route("/handler/shop", methods=["DELETE"], response_model=APIResponse[dict], response_class=ApiResponse)
-# async def delete_ticket(request: Request):
-#     return await tickets_controller(request=request)
+@router.api_route("/handler/shop", methods=["DELETE"], response_model=APIResponse[dict], response_class=ApiResponse)
+async def delete_ticket(request: Request):
+    return await tickets_controller(request=request)
 
 
 

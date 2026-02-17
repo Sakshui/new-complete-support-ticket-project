@@ -1,7 +1,7 @@
 import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
-from modules.TicketsHarbour.models import SupportSettings  
+from modules.ShopifyHarbour.models import SupportSettings  
 
 
 DATABASE_URL = "postgresql+asyncpg://ticket_user:ticket00@localhost:5432/ticket_db"

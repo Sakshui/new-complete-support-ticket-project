@@ -1,8 +1,8 @@
-"""initial migration with all tables
+"""fresh initial migration
 
-Revision ID: 5f4ddfda3ebb
+Revision ID: eb05edec982d
 Revises: 
-Create Date: 2026-01-12 20:05:58.681647
+Create Date: 2026-02-13 13:52:16.624617
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = '5f4ddfda3ebb'
+revision: str = 'eb05edec982d'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -24,12 +24,23 @@ def upgrade() -> None:
     op.create_table('agents',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
+    sa.Column('outlet_id', sa.Integer(), nullable=False),
     sa.Column('level', sa.String(), nullable=False),
     sa.Column('department', sa.String(), nullable=False),
-    sa.Column('outlet_id', sa.Integer(), nullable=False),
+    sa.Column('status', sa.String(), nullable=False),
+    sa.Column('hired_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('skills', postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'[]'::jsonb"), nullable=False),
+    sa.Column('languages', postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'[]'::jsonb"), nullable=False),
+    sa.Column('bio', sa.Text(), nullable=True),
+    sa.Column('working_hours', postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'{}'::jsonb"), nullable=False),
+    sa.Column('working_days', postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'[]'::jsonb"), nullable=False),
+    sa.Column('timezone', sa.String(length=50), nullable=False),
+    sa.Column('category', sa.String(), nullable=False),
+    sa.Column('sub_category', sa.String(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
-    op.create_index(op.f('ix_agents_id'), 'agents', ['id'], unique=False)
     op.create_index(op.f('ix_agents_outlet_id'), 'agents', ['outlet_id'], unique=False)
     op.create_index(op.f('ix_agents_user_id'), 'agents', ['user_id'], unique=False)
     op.create_table('support_settings',
@@ -44,42 +55,33 @@ def upgrade() -> None:
     op.create_table('tickets',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('support_ticket_id', sa.String(length=50), nullable=False),
+    sa.Column('outlet_id', sa.Integer(), nullable=False),
+    sa.Column('api_key', sa.String(length=255), nullable=True),
     sa.Column('content', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
     sa.Column('raised_by', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
     sa.Column('customer_details', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     sa.Column('additional_details', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-    sa.Column('outlet_id', sa.Integer(), nullable=False),
-    sa.Column('api_key', sa.String(length=255), nullable=True),
-    sa.Column('status', sa.String(length=20), nullable=False),
-    sa.Column('assigned_agent', sa.Integer(), nullable=True),
     sa.Column('source', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+    sa.Column('status', sa.String(length=20), server_default=sa.text("'pending'"), nullable=False),
+    sa.Column('assigned_agent', sa.Integer(), nullable=True),
+    sa.Column('is_in_trash', sa.Boolean(), server_default=sa.text('false'), nullable=False),
     sa.Column('agent_rating', sa.Integer(), nullable=True),
     sa.Column('customer_rating', sa.Integer(), nullable=True),
-    sa.Column('updated_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
-    sa.Column('created_at', sa.DateTime(), server_default=sa.text('now()'), nullable=False),
-    sa.Column('closed_at', sa.DateTime(), nullable=True),
-    sa.Column('is_in_trash', sa.Boolean(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('closed_at', sa.DateTime(timezone=True), nullable=True),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_tickets_closed_at'), 'tickets', ['closed_at'], unique=False)
     op.create_index(op.f('ix_tickets_created_at'), 'tickets', ['created_at'], unique=False)
     op.create_index(op.f('ix_tickets_outlet_id'), 'tickets', ['outlet_id'], unique=False)
     op.create_index(op.f('ix_tickets_support_ticket_id'), 'tickets', ['support_ticket_id'], unique=False)
-    op.drop_index(op.f('ix_apscheduler_jobs_next_run_time'), table_name='apscheduler_jobs')
-    op.drop_table('apscheduler_jobs')
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
-    op.create_table('apscheduler_jobs',
-    sa.Column('id', sa.VARCHAR(length=191), autoincrement=False, nullable=False),
-    sa.Column('next_run_time', sa.DOUBLE_PRECISION(precision=53), autoincrement=False, nullable=True),
-    sa.Column('job_state', postgresql.BYTEA(), autoincrement=False, nullable=False),
-    sa.PrimaryKeyConstraint('id', name=op.f('apscheduler_jobs_pkey'))
-    )
-    op.create_index(op.f('ix_apscheduler_jobs_next_run_time'), 'apscheduler_jobs', ['next_run_time'], unique=False)
     op.drop_index(op.f('ix_tickets_support_ticket_id'), table_name='tickets')
     op.drop_index(op.f('ix_tickets_outlet_id'), table_name='tickets')
     op.drop_index(op.f('ix_tickets_created_at'), table_name='tickets')
@@ -90,6 +92,5 @@ def downgrade() -> None:
     op.drop_table('support_settings')
     op.drop_index(op.f('ix_agents_user_id'), table_name='agents')
     op.drop_index(op.f('ix_agents_outlet_id'), table_name='agents')
-    op.drop_index(op.f('ix_agents_id'), table_name='agents')
     op.drop_table('agents')
     # ### end Alembic commands ###
