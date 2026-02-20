@@ -10,6 +10,8 @@ from .services import *
 # ========================== AUTHENTICATED TICKET CONTROLLER ==========================
 
 async def auth_tickets_controller(request: Request, outlet_id: Optional[int] = None) -> ApiResponse:
+    print("🔥 AUTH CONTROLLER HIT")
+
     data = await get_request_data(request.headers.get("content-type", ""), request)
     data.update({"outlet_id": outlet_id})
 
@@ -40,8 +42,13 @@ async def auth_tickets_controller(request: Request, outlet_id: Optional[int] = N
 
     match method:
         case "POST":
-            result, status_code = await AuthTicketService.save(**data)
-            message = "Tickets send successfully"
+            is_status_update = data.get("id") is not None and data.get("status") is not None
+            if is_status_update:
+                result, status_code = await TicketService.update(**data)
+                message = "Ticket updated successfully"
+            else:
+                result, status_code = await TicketService.save(**data)
+                message = "Ticket send successfully"
         case "GET":
             result, status_code = await AuthTicketService.get_auth_paginated_tickets(**data)
             message = "Tickets fetched successfully"
@@ -72,7 +79,9 @@ async def auth_tickets_stats_controller(request: Request, outlet_id: Optional[in
 
 # ============================================== UNAUTHENTICATED CUSTOMER TICKET CONTROLLER ========================================
 
-async def tickets_controller(request: Request) -> ApiResponse:   
+async def tickets_controller(request: Request) -> ApiResponse:
+    print("🔥 UNAUTH CONTROLLER HIT")
+
     data = await get_request_data(request.headers.get("content-type", ""), request)
 
     web_url = data.get("web_url")
@@ -86,32 +95,53 @@ async def tickets_controller(request: Request) -> ApiResponse:
         return APIResponse.error(message="customer_id or email not found", code=400)
 
     method = request.method
+    message = ""
 
     match method:
         case "POST":
-            result, status_code = await TicketService.save(**data)
-            message = "Tickets send successfully"
+            if data.get("id"):
+                result, status_code = await TicketService.update(**data)
+                message = "Ticket updated successfully"
+            else:
+                result, status_code = await TicketService.save(**data)
+                message = "Ticket created successfully"
 
         case "GET":
             support_ticket_id = data.get("support_ticket_id")
             if support_ticket_id:
                 result, status_code = await TicketService.get_by_support_ticket_id(support_ticket_id)
+                message = "Ticket fetched successfully"
             else:
                 result, status_code = await TicketService.filters(**data)
                 message = "Tickets fetched successfully"
 
         case "PUT":
             result, status_code = await TicketService.update(**data)
-            message = "Tickets updated successfully"
+            message = "Ticket updated successfully"
 
         case "DELETE":
             result, status_code = await TicketService.delete(**data)
-            message = "Tickets deleted successfully"
+            message = "Ticket deleted successfully"
 
         case _:
             return APIResponse.error(message="Method not allowed", code=405)
 
-    return APIResponse.success(data=result, message=message, code=status_code)
+    # 🔴 Handle errors properly
+    if status_code >= 400:
+        return APIResponse.error(
+            message=result.get("error", "Something went wrong"),
+            code=status_code
+        )
+
+    # 🟢 Success response
+    return APIResponse.success(
+        data=result,
+        message=message,
+        code=status_code
+    )
+
+
+
 
 # ========================== SUPPORT SETTINGS CONTROLLER ==========================
 

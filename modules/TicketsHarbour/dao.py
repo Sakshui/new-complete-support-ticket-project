@@ -34,6 +34,25 @@ NORMAL_COLUMNS = {
 class TicketsDao:
 
     @staticmethod
+    async def update_status_for_customer(ticket_id: int, status: str):
+        query = text("""
+                UPDATE tickets
+                SET 
+                    status = :status,
+                    updated_at = NOW(),
+                    closed_at = CASE 
+                        WHEN :status = 'closed' AND closed_at IS NULL THEN NOW()
+                        ELSE closed_at
+                    END
+                WHERE id = :id
+                RETURNING id;
+            """).bindparams(id=ticket_id, status=status)
+
+        result = await execute_query(query)
+        row = result.fetchone()
+        return row[0] if row else None
+
+    @staticmethod
     async def create(ticket: TicketBase) -> int:
         ticket_obj = Ticket(**ticket.dict())
         return await create(ticket_obj)

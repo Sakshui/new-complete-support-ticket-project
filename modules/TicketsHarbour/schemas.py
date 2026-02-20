@@ -52,7 +52,7 @@ class CustomerDetails(BaseModel):
 class AdditionalDetails(BaseModel):
     tags: Optional[List[str]] = None
     priority: PriorityEnum = PriorityEnum.LOW
-    department: str
+    department: Optional[str] = None
 
 class SourceInfo(BaseModel):
     browser: Optional[str] = None

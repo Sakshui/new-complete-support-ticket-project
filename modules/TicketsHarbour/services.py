@@ -7,15 +7,19 @@ class AuthTicketService:
     @staticmethod
     async def save(**data):
 
+        # Backward compatibility: some clients still send close/update actions via POST.
+        # If update fields are present, route this request to update flow instead of create flow.
+        if data.get("id") and (data.get("status") is not None or data.get("assigned_agent") is not None):
+            return await AuthTicketService.update(**data)
+
         outlet_id = data.get('outlet_id')
         support_settings_for_outlet = await SupportSettingsDao.get_by_outlet_id_or_web_url(outlet_id=outlet_id)
 
         if not support_settings_for_outlet:
             return {"error": "SupportSettings not found for Outlet"}, 404
 
-        additional_details = data.get("additional_details", {})
-        if not additional_details or not additional_details["department"]:
-            return {"error": "department field is required"}, 400
+        additional_details = data.get("additional_details") or {}
+        data["additional_details"] = additional_details
 
         settings = support_settings_for_outlet.settings
         ticket_prefix = settings["prefix"]
@@ -225,6 +229,12 @@ class TicketService:
     @staticmethod
     async def save(**data):
 
+        # Backward compatibility: storefront close/update requests may still be sent as POST.
+        # If update fields are present, treat this as an update so department isn't required.
+        if data.get("id") and (data.get("status") is not None or data.get("assigned_agent") is not None):
+            return await TicketService.update(**data)
+
+
         web_url = data.get('web_url')
         support_settings_for_outlet = await SupportSettingsDao.get_by_outlet_id_or_web_url(web_url=web_url)
 
@@ -233,9 +243,8 @@ class TicketService:
 
         data["outlet_id"] = support_settings_for_outlet.outlet_id
 
-        additional = data.get("additional_details", {})
-        if not additional or "department" not in additional:
-            return {"error": "department field is required"}, 400
+        additional = data.get("additional_details") or {}
+        data["additional_details"] = additional
 
         outlet_id = data["outlet_id"]
         support_settings_for_outlet = await SupportSettingsDao.get_by_outlet_id_or_web_url(outlet_id=outlet_id)
@@ -263,22 +272,22 @@ class TicketService:
         data["support_ticket_id"] = support_ticket_id
 
         department = additional.get("department")
-        department_agents = await AgentsDao.filters(outlet_id=outlet_id, department=department)
+        if department:
+            department_agents = await AgentsDao.filters(outlet_id=outlet_id, department=department)
 
-        if not department_agents:
-            return {"error": f"No agents found for department '{department}'"}, 400
-        
-        # Find agent with least open tickets, default to first agent
-        lowest_load = -1
-        selected_agent = department_agents[0]
-        
-        for agent in department_agents:
-            open_ticket_count = await TicketsDao.count_open_tickets_by_agent(agent_id=agent.id)
-            if open_ticket_count < lowest_load or lowest_load == -1:
-                lowest_load = open_ticket_count
-                selected_agent = agent
+        if department_agents:
+                # Find agent with least open tickets, default to first agent
+                lowest_load = -1
+                selected_agent = department_agents[0]
 
-        data["assigned_agent"] = selected_agent.id
+                for agent in department_agents:
+                    open_ticket_count = await TicketsDao.count_open_tickets_by_agent(agent_id=agent.id)
+                    if open_ticket_count < lowest_load or lowest_load == -1:
+                        lowest_load = open_ticket_count
+                        selected_agent = agent
+
+                data["assigned_agent"] = selected_agent.id
+
 
         ticket_model = TicketBase(**data)
         id_ = await TicketsDao.create(ticket_model)
@@ -287,14 +296,17 @@ class TicketService:
     @staticmethod
     async def filters(**filters):
         web_url = filters.get("web_url")
-        outlet_id = await SupportSettingsDao.get_outlet_by_web_url(web_url=web_url)
+        try:
+            outlet_id = await SupportSettingsDao.get_outlet_by_web_url(web_url=web_url)
+        except ValueError:
+            return {"error": f"SupportSettings not found for shop '{web_url}'"}, 404
         filters.pop("web_url")
         filters["outlet_id"] = outlet_id
 
         tickets = await TicketsDao.filters_unauth(**filters)
         tickets = [TicketRead.from_orm(ticket).dict() for ticket in tickets]
         return {"tickets": tickets}, 200
-
+    
 
     @staticmethod
     async def delete(**data):
@@ -313,6 +325,103 @@ class TicketService:
             return {"id": id_}, 200
         else:
             return {"id":None}, 403
+        
+    @staticmethod
+    async def close_ticket(**data):
+        ticket_id = data.get("id")
+        status = str(data.get("status", "")).lower()
+        web_url = data.get("web_url")
+        customer_id = data.get("customer_id")
+        email = data.get("raised_by", {}).get("email") or data.get("email")
+
+        if not ticket_id:
+            return {"error": "id is required"}, 400
+
+        if status != "closed":
+            return {"error": "status must be closed"}, 400
+
+        if not web_url:
+            return {"error": "web_url is required"}, 400
+
+        if not customer_id or not email:
+            return {"error": "customer_id and email are required"}, 400
+
+        try:
+            outlet_id = await SupportSettingsDao.get_outlet_by_web_url(web_url=web_url)
+        except ValueError:
+            return {"error": f"SupportSettings not found for shop '{web_url}'"}, 404
+
+        ticket = await TicketsDao.get_by_id(id=ticket_id)
+        if not ticket:
+            return {"error": "Ticket not found"}, 404
+
+        if ticket.outlet_id != outlet_id:
+            return {"error": "Ticket does not belong to this shop"}, 403
+
+        ticket_customer_id = (ticket.customer_details or {}).get("customer_id")
+        ticket_email = (ticket.raised_by or {}).get("email")
+
+        if str(ticket_customer_id) != str(customer_id) or (ticket_email or "").lower() != str(email).lower():
+            return {"error": "Not authorized to close this ticket"}, 403
+
+        updated_id = await TicketsDao.update_status_for_customer(ticket_id=ticket_id, status=status)
+        if not updated_id:
+            return {"error": "Ticket update failed"}, 404
+
+        return {"id": updated_id, "status": status}, 200
+        
+    @staticmethod
+    async def update(**data):
+        ticket_id = data.get("id")
+        status = data.get("status")
+        assigned_agent = data.get("assigned_agent")
+        web_url = data.get("web_url")
+        customer_id = data.get("customer_id")
+        email = data.get("email")
+
+        if not ticket_id:
+            return {"error": "id is required for update"}, 400
+
+        if status is None and assigned_agent is None:
+            return {"error": "status or assigned_agent is required for update"}, 400
+
+        if not web_url:
+            return {"error": "web_url is required for update"}, 400
+
+        outlet_id = await SupportSettingsDao.get_outlet_by_web_url(web_url=web_url)
+        if outlet_id is None:
+            return {"error": f"SupportSettings not found for shop '{web_url}'"}, 404
+
+        ticket = await TicketsDao.get_by_id(id=ticket_id)
+        if not ticket:
+            return {"ticket": None}, 404
+
+        ticket_customer_id = (ticket.customer_details or {}).get("customer_id")
+        ticket_email = (ticket.raised_by or {}).get("email")
+
+        if customer_id is not None and ticket_customer_id is not None and int(customer_id) != int(ticket_customer_id):
+            return {"error": "Forbidden: ticket does not belong to customer"}, 403
+
+        if email and ticket_email and str(email).lower() != str(ticket_email).lower():
+            return {"error": "Forbidden: ticket does not belong to email"}, 403
+
+        if ticket.outlet_id != int(outlet_id):
+            return {"error": "Forbidden: ticket does not belong to shop"}, 403
+
+        ticket_update = TicketUpdateIn(
+            id=ticket_id,
+            outlet_id=int(outlet_id),
+            status=status,
+            assigned_agent=assigned_agent if assigned_agent is not None else ticket.assigned_agent,
+        )
+        
+        print("Updating ticket:", ticket_id, "Outlet:", outlet_id, "Status:", status)
+
+        updated_id = await TicketsDao.update_status_and_agent(ticket_update)
+        if not updated_id:
+            return {"error": "Ticket not updated"}, 404
+
+        return {"id": updated_id}, 200
         
     @staticmethod
     async def rate_ticket(**data):
