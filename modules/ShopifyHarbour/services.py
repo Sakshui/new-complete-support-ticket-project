@@ -1,5 +1,5 @@
 from .schemas import *
-from .dao import *
+from modules.TicketsHarbour.dao import *
 
 class TicketService:
 
